@@ -12,9 +12,9 @@
 <br>
 
 🖋️ **Introduction**  
-**Y-Insight Engine (YIE)** 는 여러 독립적인 서비스(Mood-DNA, Cof/fee, Packy)의 지능을 하나로 통합하여 관리하는 **에이전틱 백엔드 엔진**입니다. 단순히 데이터를 처리하는 서버를 넘어, 사용자의 라이프스타일과 디자인 감각을 연결하는 **'공통의 뇌'** 역할을 수행합니다.
+**Y-Insight Engine (YIE)** 는 여러 독립적인 서비스(Mood-DNA, Cof/fee, Packy)의 지능을 하나로 통합하여 관리하는 **지식 검색 백엔드 엔진**입니다. 단순히 데이터를 처리하는 서버를 넘어, 사용자의 라이프스타일과 디자인 감각을 연결하는 **'공통의 뇌'** 역할을 수행합니다.
 
-이 엔진은 **Hybrid GraphRAG**와 **Agentic Search**를 통해 도메인 간의 지식을 융합하고, 시간이 흐를수록 사용자를 더 잘 이해하는 초개인화된 인사이트를 도출합니다.
+현재는 논문 자료를 분야별로 나눠 검색하고, 찾은 근거를 바탕으로 답변을 생성합니다. 최종 목표는 가지고 있는 논문에 근거가 없을 때 AI가 **스스로 웹을 검색해 보강하는 엔진**입니다. 진행 상황은 [Roadmap](#roadmap)에 정리했습니다.
 
 <br>
 
@@ -35,19 +35,22 @@
 모든 앱의 데이터는 **Neo4j 기반의 단일 지식 그래프**에 저장됩니다.
 *   **Design Domain:** 시각적 지표와 디자인 이론의 관계.
 *   **Health Domain:** 카페인 섭취와 신체 반응(통증, 컨디션)의 인과관계.
-*   **Synergy:** "피로도가 높은 날(Health) 작업한 디자인의 특징(Design)"을 분석하는 등 도메인 간 교차 추론 수행.
+*   **Domain Filter:** 자료마다 분야 이름표(`domain`)를 붙여, 디자인 질문에는 디자인 자료만, 건강 질문에는 건강 자료만 검색합니다. 서로 다른 분야의 근거가 섞여 엉뚱한 결론이 나오는 문제를 겪고 도입했습니다.
+*   **Integrated Mode:** 분야를 넘나드는 탐색은 내부 연구용 `integrated` 모드로 분리했습니다.
 
-### 🤖 2. Agentic Reasoning Pipeline
-AI 에이전트가 사용자 요청의 의도를 파악하고 스스로 행동을 계획(Self-Planning)합니다.
-*   **Self-Planning:** 요청에 따라 어떤 도메인 지식을 꺼내올지 스스로 결정.
-*   **Tavily Search Agent:** 내부 지식이 부족할 경우, 실시간 외부 웹 데이터를 검색하여 근거 보강.
-*   **Multi-LLM Relay:** 범용 LLM(컨트롤러)**이 전체 파이프라인을 관장하며, 상황에 최적인 오픈소스(Ollama), 클라우드(Groq, Gemini) 모델로 작업을 배분하여 효율과 비용을 최적화.
+### 🤖 2. Evidence Pipeline
+질문에 맞는 근거를 고른 뒤, 그 근거를 바탕으로 답변합니다.
+*   **Intent Classifier:** 키워드 규칙으로 질문 의도를 분류하고 검색어를 확장.
+*   **Search & Rerank:** 키워드·태그 점수로 후보를 최대 30개 찾고, 규칙 기반 재정렬로 최대 6개를 선별.
+*   **Grounded Answer:** 선별한 근거를 로컬 LLM(EXAONE 3.5)에 전달해 출처가 포함된 답변 생성.
+*   **Model Fallback:** 디자인 비평은 Gemini를 먼저 호출하고, 실패하면 Groq, 로컬 EXAONE 순서로 전환.
+*   **Self-Directed Search (예정):** 내부 논문에 근거가 없으면 AI가 스스로 웹을 검색. Tavily 검색 API는 연결해 두었으며, 현재는 테스트용 엔드포인트(`/test-search`)에서만 동작.
 
 ### 🔌 3. Plug-and-Play Domain Services
 새로운 서비스가 추가되어도 엔진의 구조를 변경할 필요가 없습니다.
 *   `services/design`: 디자인 분석 특화 모듈
 *   `services/coffee`: 신체 반응 추론 특화 모듈
-*   `services/travel`: (Coming Soon) 여행 경험 최적화 모듈
+*   `services/travel`: (예정) 여행 경험 최적화 모듈
 
 ### 📚 4. Academic Grounding (학술적 근거 기반 추론)
 단순한 생성형 AI의 한계를 넘어, **전문 학술 데이터**를 바탕으로 근거 있는 답변을 제공합니다.
@@ -59,62 +62,66 @@ AI 에이전트가 사용자 요청의 의도를 파악하고 스스로 행동�
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#EEF2FF', 'primaryTextColor': '#1E1B4B', 'primaryBorderColor': '#4F46E5', 'lineColor': '#4F46E5', 'clusterBkg': '#EEF2FF'}}}%%
 graph LR
-    A["사용자 요청"]:::input --> B
+    A["앱 요청<br/>(질문 + 분야)"]:::input --> B
 
-    subgraph Core["🧠 Agentic Core (통합 컨트롤 타워)"]
+    subgraph Core["🧠 Evidence Pipeline"]
         direction TB
-        B{"LLM 라우터"}:::controller
-        J("Ollama / Groq"):::llm_local
-        K("Gemini LLM"):::llm_cloud
-        F[["🌐 Tavily Search (내장)"]]:::search
-        B -->|"단순 분류"| J
-        B -->|"복잡한 추론"| K
-        J <-.->|"웹 검색 필요 시"| F
-        K <-.->|"웹 검색 필요 시"| F
+        B["질문 의도 분류"]:::process --> C["분야 필터 + 키워드 검색"]:::process
+        G[("Neo4j<br/>논문 지식 그래프")]:::kg_node --> C
+        C --> D["규칙 기반 재정렬"]:::process
     end
 
-    J & K --> C
-
-    subgraph Domain["🔌 Domain Services"]
-        direction TB
-        C["Domain Selector"]:::selector
-        C --> D["🌙 Design Module"]:::module
-        C --> E["☕ Coffee Module"]:::module
-        C -.->|"Coming Soon"| P["🧳 Packy Module"]:::module_planned
-    end
-
-    D & E & P --> G
-
-    subgraph Output["📊 Knowledge & Output"]
-        direction TB
-        G[("Neo4j<br/>Unified Knowledge Graph")]:::kg_node
-        G --> H["논문 출처 매핑 및 인사이트 생성"]:::process
-        H --> I["✨ 검증된 초개인화 답변"]:::output
-    end
+    D --> E("EXAONE 3.5<br/>(Ollama)"):::llm_local
+    E --> H["✨ 출처가 포함된 답변"]:::output
+    D -.->|"근거가 없을 때 (예정)"| F[["🌐 Tavily 웹 검색"]]:::planned
+    F -.-> E
 
     classDef input fill:#EEF2FF,stroke:#4F46E5,color:#4F46E5,stroke-width:2px
-    classDef controller fill:#E0F2FE,stroke:#0891B2,color:#0C4A6E,stroke-width:2px
-    classDef llm_local fill:#F0F9FF,stroke:#0891B2,color:#1E1B4B,stroke-width:1px
-    classDef llm_cloud fill:#EEF2FF,stroke:#4F46E5,color:#312E81,stroke-width:1px
-    classDef search fill:#ECFEFF,stroke:#06B6D4,color:#164E63,stroke-width:1.5px,stroke-dasharray:4 4
-    classDef selector fill:#F0F9FF,stroke:#0891B2,color:#1E1B4B,stroke-width:1.5px
-    classDef module fill:#EEF2FF,stroke:#4F46E5,color:#312E81,stroke-width:1.5px
-    classDef module_planned fill:#F8FAFC,stroke:#94A3B8,color:#64748B,stroke-width:1.5px,stroke-dasharray:4 4
-    classDef kg_node fill:#DBEAFE,stroke:#1D4ED8,color:#1E3A8A,stroke-width:2.5px
     classDef process fill:#F0F9FF,stroke:#0891B2,color:#1E1B4B,stroke-width:1.5px
+    classDef llm_local fill:#F0F9FF,stroke:#0891B2,color:#1E1B4B,stroke-width:1px
+    classDef kg_node fill:#DBEAFE,stroke:#1D4ED8,color:#1E3A8A,stroke-width:2.5px
     classDef output fill:#EEF2FF,stroke:#4F46E5,color:#4F46E5,stroke-width:2px
-
+    classDef planned fill:#F8FAFC,stroke:#94A3B8,color:#64748B,stroke-width:1.5px,stroke-dasharray:4 4
 ```
+
+---
+
+<a id="roadmap"></a>
+
+## 🗺️ Roadmap
+
+### ✅ 구현됨
+- 논문 자료 1,374개 조각 정리 (디자인 1,043 / 건강 331)
+- 분야 이름표로 검색 범위 분리
+- 질문 의도 분류와 규칙 기반 근거 재정렬
+- 로컬 LLM(EXAONE 3.5)으로 근거 기반 답변 생성
+- 검색 결과 점검용 테스트 질문 8개
+
+### 🔧 다음 단계
+- 논문 사이의 연결(`SIMILAR_TO`)을 검색에 활용하고 효과 비교
+- 정답 근거를 정해두고 검색 품질을 수치로 평가
+- 이전 검색 API에도 분야 필터 적용
+
+### 🎯 최종 목표
+- **스스로 검색하는 AI:** 가지고 있는 논문에 근거가 없으면 스스로 판단해 웹을 검색하고 보강
+  - [x] Tavily 검색 API 연결
+  - [ ] 내부 근거가 부족한지 판단하는 기준 만들기
+  - [ ] 답변 과정에 웹 검색 연결
+  - [ ] 웹에서 찾은 자료의 신뢰도 확인
+
+### 💡 구상 중
+- 질문에 맞는 분야를 AI가 스스로 선택
+- Packy(여행) 모듈
 
 ---
 
 ## 🛠️ Tech Stack
 
 *   **Framework:** FastAPI (Python 3.10+)
-*   **Orchestration:** LlamaIndex (Agentic Workflow)
+*   **Orchestration:** LlamaIndex
 *   **Graph Database:** Neo4j (GraphRAG)
-*   **Search Engine:** Tavily API, SerpApi
-*   **AI Models:** Google Gemini 1.5 Pro, Llama 3.3, Moondream2
+*   **Web Search:** Tavily API (연결 완료, 답변 과정 적용 예정)
+*   **AI Models:** EXAONE 3.5, Google Gemini Flash, Llama 3.3, Llama 3.2 Vision
 
 ---
 
@@ -126,8 +133,8 @@ graph LR
 ### ☕ Cof/fee
 카페인 섭취 패턴과 신체 반응(두통, 집중도, 수면 질 등)의 인과관계를 추적합니다. 생리학 논문을 참조하여 개인화된 카페인 섭취 가이드를 제공합니다.
 
-### 🧳 Packy *(Coming Soon — 5월 확장 예정)*
-여행 짐 목록과 여행 경험 데이터를 기반으로 목적지별 최적 준비 가이드를 제안합니다. 기후, 활동 유형, 개인 선호도를 교차 분석하여 초개인화된 패킹 리스트를 생성합니다.
+### 🧳 Packy *(구상 중)*
+여행 짐 목록과 여행 경험 데이터를 기반으로 목적지별 준비 가이드를 제안하는 모듈로, 아직 구현 전입니다.
 
 ---
 
@@ -215,7 +222,7 @@ Universal-Insight-Engine/
     │   │   │   ├── design_analyzer.py   # 시각적 지표(OpenCV/OCR) 분석
     │   │   │   └── design_consultant.py # 하이브리드 RAG 디자인 비평
     │   │   │
-    │   │   └── travel/            # 🧳 [Packy] (5월 확장 예정)
+    │   │   └── travel/            # 🧳 [Packy] (구상 중)
     │   │
     │   ├── database.py            # ⚙️ 공통 DB 모델
     │   └── main.py                # 🚦 통합 API 게이트웨이 (FastAPI)
